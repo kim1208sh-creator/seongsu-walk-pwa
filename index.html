@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0F172A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>성수 도보내비 · 맛집·디저트·빵지순례·팝업</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+:root {
+  --bg: #0F172A;
+  --surface: #1E293B;
+  --surface2: #0B1220;
+  --text: #F8FAFC;
+  --muted: #94A3B8;
+  --line: rgba(255,255,255,.10);
+  --food: #D9482B;
+  --dessert: #C27128;
+  --bakery: #DB2777;
+  --popup: #7C3AED;
+  --park: #2563EB;
+  --neon-food: #A8FF00;
+  --neon-dessert: #FFF000;
+  --neon-bakery: #00FFA3;
+  --neon-popup: #00F0FF;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#app {
+  display: flex; flex-direction: column; height: 100dvh; width: 100%;
+}
+
+/* Top bar */
+header {
+  background: var(--bg);
+  padding: calc(10px + env(safe-area-inset-top)) 12px 8px;
+  border-bottom: 1px solid var(--line);
+  z-index: 500;
+}
+.head-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 8px;
+}
+.brand { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+.head-btns { display: flex; gap: 6px; }
+.pill-btn {
+  border: 0; border-radius: 999px; min-height: 34px; padding: 0 11px;
+  background: rgba(255,255,255,.10); color: var(--text);
+  font: 700 12px/1 inherit; display: inline-flex; align-items: center; gap: 5px;
+  cursor: pointer;
+}
+.pill-btn.on { background: #2563EB; color: #fff; }
+.pill-btn.gps-on { background: #A8FF00; color: #0F172A; }
+
+.tabs {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+}
+.tab {
+  border: 0; border-radius: 12px; min-height: 40px; padding: 4px 6px;
+  background: rgba(255,255,255,.07); color: var(--muted);
+  font: 700 12.5px/1.1 inherit; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+}
+.tab.active { background: #F8FAFC; color: #0F172A; }
+.tab .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+/* Map area */
+#mapWrap { position: relative; flex: 1; min-height: 0; }
+#map { width: 100%; height: 100%; background: #E5E7EB; }
+
+/* Navigation HUD banner (only while walking nav active) */
+#navHud {
+  display: none;
+  position: absolute; top: 10px; left: 10px; right: 10px; z-index: 450;
+  background: rgba(15, 23, 42, .94); backdrop-filter: blur(8px);
+  border: 2px solid var(--neon-food); border-radius: 16px;
+  padding: 10px 12px; color: #fff;
+  box-shadow: 0 10px 28px rgba(0,0,0,.35);
+}
+#navHud.show { display: block; }
+.hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.hud-inst { font-size: 14.5px; font-weight: 800; line-height: 1.3; }
+.hud-stats { font-size: 12.5px; color: #CBD5E1; margin-top: 3px; }
+.hud-stats strong { color: #A8FF00; }
+.hud-close {
+  border: 0; border-radius: 10px; background: rgba(255,255,255,.14); color: #fff;
+  min-width: 50px; min-height: 32px; font: 700 12px inherit; cursor: pointer;
+}
+
+/* Floating map controls */
+.map-fabs {
+  position: absolute; right: 12px; bottom: 14px; z-index: 450;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.fab {
+  width: 46px; height: 46px; border-radius: 14px; border: 0;
+  background: rgba(15, 23, 42, .92); color: #fff;
+  font-size: 18px; font-weight: 800; cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0,0,0,.30);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.fab.on { background: #A8FF00; color: #0F172A; }
+
+/* Bottom drawer */
+#sheet {
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  z-index: 500;
+  max-height: 44dvh;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.sheet-handle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.sheet-title { font-size: 14px; font-weight: 800; }
+.sheet-meta { font-size: 12px; color: var(--muted); }
+.course-bar {
+  display: flex; gap: 6px;
+}
+.cta {
+  flex: 1; border: 0; border-radius: 12px; min-height: 42px; padding: 0 12px;
+  font: 800 13px/1 inherit; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  text-decoration: none;
+}
+.cta-neon { background: var(--neon-food); color: #0F172A; }
+.cta-dark { background: rgba(255,255,255,.11); color: #fff; }
+#spotList {
+  overflow-y: auto; display: grid; gap: 6px;
+  -webkit-overflow-scrolling: touch;
+}
+.spot {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--surface); border-radius: 13px; padding: 9px 10px;
+  border: 1.5px solid transparent; cursor: pointer;
+}
+.spot.sel { border-color: var(--neon-food); }
+.snum {
+  width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12.5px; font-weight: 800; color: #fff;
+}
+.sbody { flex: 1; min-width: 0; }
+.sname { font-size: 13.5px; font-weight: 700; line-height: 1.25; }
+.sdesc { font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+.sbtns { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.mini-btn {
+  border: 0; border-radius: 9px; min-height: 30px; padding: 0 10px;
+  font: 700 11.5px/1 inherit; cursor: pointer; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.mini-go { background: #A8FF00; color: #0F172A; }
+.mini-kakao { background: #FEE500; color: #191919; }
+
+/* Custom pin markers */
+.pin-dot {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 2.5px solid #0F172A; box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(0,0,0,.35);
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 800; font-size: 13px;
+}
+.park-pin {
+  width: 24px; height: 24px; border-radius: 6px; background: #2563EB;
+  border: 2px solid #fff; color: #fff; font-weight: 900; font-size: 12px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,.3);
+}
+.me-dot {
+  width: 18px; height: 18px; border-radius: 50%; background: #2563EB;
+  border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37,99,235,.32);
+}
+.leaflet-popup-content-wrapper { border-radius: 14px; }
+.leaflet-popup-content { margin: 10px 12px; font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="head-row">
+      <div class="brand">성수 도보내비</div>
+      <div class="head-btns">
+        <button class="pill-btn on" id="parkToggle" type="button">P 주차장</button>
+        <button class="pill-btn" id="installBtn" type="button" style="display:none">앱 설치</button>
+      </div>
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-tab="food"><span class="dot" style="background:var(--neon-food)"></span>맛집</button>
+      <button class="tab" data-tab="dessert"><span class="dot" style="background:var(--neon-dessert)"></span>디저트</button>
+      <button class="tab" data-tab="bakery"><span class="dot" style="background:var(--neon-bakery)"></span>빵지순례</button>
+      <button class="tab" data-tab="popup"><span class="dot" style="background:var(--neon-popup)"></span>팝업</button>
+    </div>
+  </header>
+
+  <div id="mapWrap">
+    <div id="map"></div>
+    <div id="navHud">
+      <div class="hud-top">
+        <div>
+          <div class="hud-inst" id="hudInst">보행 경로를 계산하는 중…</div>
+          <div class="hud-stats" id="hudStats">GPS 수신 대기</div>
+        </div>
+        <button class="hud-close" id="stopNavBtn" type="button">종료</button>
+      </div>
+    </div>
+    <div class="map-fabs">
+      <button class="fab" id="gpsBtn" type="button" title="내 위치">◎</button>
+      <button class="fab" id="fitBtn" type="button" title="전체 코스 보기">⊞</button>
+    </div>
+  </div>
+
+  <section id="sheet">
+    <div class="sheet-handle">
+      <div class="sheet-title" id="sheetTitle">① 성수동 맛집 (8곳)</div>
+      <div class="sheet-meta" id="sheetMeta">코스 로딩 중…</div>
+    </div>
+    <div class="course-bar">
+      <button class="cta cta-neon" id="showCourseBtn" type="button">형광 도보 동선 보기</button>
+      <a class="cta cta-dark" id="kakaoWalkAll" href="https://map.kakao.com/" target="_blank" rel="noopener">카카오맵</a>
+    </div>
+    <div id="spotList"></div>
+  </section>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+// Register Service Worker for PWA install & offline shell
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById('installBtn').style.display = 'inline-flex';
+});
+document.getElementById('installBtn').addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  document.getElementById('installBtn').style.display = 'none';
+});
+
+const META = {
+  food:    { title:'① 성수동 맛집 (8곳)',          pin:'#D9482B', neon:'#A8FF00' },
+  dessert: { title:'② 성수동 디저트·카페 (7곳)',    pin:'#C27128', neon:'#FFF000' },
+  bakery:  { title:'③ 성수동 빵지순례길 (1→7 순서)', pin:'#DB2777', neon:'#00FFA3' },
+  popup:   { title:'④ 성수동 팝업·전시 (7곳)',      pin:'#7C3AED', neon:'#00F0FF' }
+};
+
+const DATA = {
+  food: [
+    { name:'마리오네', note:'나폴리 화덕피자 · 월·화·수 휴무', lat:37.548929, lng:127.054318, url:'https://place.map.kakao.com/1590694902' },
+    { name:'능동미나리 성수점', note:'맑은 미나리곰탕 · 아이 추천', lat:37.542761, lng:127.053953, url:'https://place.map.kakao.com/134670855' },
+    { name:'소문난성수감자탕', note:'24시간 · 국물 매콤', lat:37.542831, lng:127.054405, url:'https://place.map.kakao.com/13289056' },
+    { name:'꿉당 성수점', note:'목살 구이 · 성수역 도보 4분', lat:37.543242, lng:127.057630, url:'https://place.map.kakao.com/239928138' },
+    { name:'성수다락', note:'오므라이스·양식 · 아이 추천', lat:37.539918, lng:127.056224, url:'https://place.map.kakao.com/2092039626' },
+    { name:'계월곰탕', note:'담백한 백곰탕·수육', lat:37.539560, lng:127.047631, url:'https://place.map.kakao.com/506510646' },
+    { name:'난포 성수', note:'강된장쌈밥·새우감자전', lat:37.547014, lng:127.042684, url:'https://place.map.kakao.com/2025402668' },
+    { name:'제스티살룬 성수', note:'와사비새우·수제버거', lat:37.547564, lng:127.042447, url:'https://place.map.kakao.com/1965582130' }
+  ],
+  dessert: [
+    { name:'어니언 성수', note:'팡도르 대표카페 · 08:00 오픈', lat:37.544761, lng:127.058199, url:'https://place.map.kakao.com/145791269' },
+    { name:'코끼리베이글 성수점', note:'참나무 화덕 베이글', lat:37.546043, lng:127.059533, url:'https://place.map.kakao.com/1035129288' },
+    { name:'자연도소금빵 in성수', note:'4개 1세트 포장 · 회전 빠름', lat:37.542302, lng:127.055458, url:'https://place.map.kakao.com/134679676' },
+    { name:'베통 성수', note:'트러플·블루베리 소금빵', lat:37.542945, lng:127.055226, url:'https://place.map.kakao.com/1091304591' },
+    { name:'하츠베이커리 성수점', note:'크림 가득 샌드베이글', lat:37.543289, lng:127.053749, url:'https://place.map.kakao.com/776967629' },
+    { name:'성수동대림창고갤러리', note:'대형 벽돌 갤러리카페', lat:37.541720, lng:127.056248, url:'https://place.map.kakao.com/1128989913' },
+    { name:'스탠다드브레드 성수', note:'두툼한 수플레 토스트', lat:37.541644, lng:127.061131, url:'https://place.map.kakao.com/1160307474' }
+  ],
+  bakery: [
+    { name:'어니언 성수', note:'1번 · 팡도르', lat:37.544761, lng:127.058199, url:'https://place.map.kakao.com/145791269' },
+    { name:'에르제 성수', note:'2번 · 깜빠뉴·딸기머랭롤', lat:37.543895, lng:127.058932, url:'https://place.map.kakao.com/898485439' },
+    { name:'코끼리베이글 성수점', note:'3번 · 화덕베이글', lat:37.546043, lng:127.059533, url:'https://place.map.kakao.com/1035129288' },
+    { name:'자연도소금빵 in성수', note:'4번 · 버터소금빵', lat:37.542302, lng:127.055458, url:'https://place.map.kakao.com/134679676' },
+    { name:'베통 성수', note:'5번 · 트러플소금빵', lat:37.542945, lng:127.055226, url:'https://place.map.kakao.com/1091304591' },
+    { name:'하츠베이커리 성수점', note:'6번 · 샌드베이글', lat:37.543289, lng:127.053749, url:'https://place.map.kakao.com/776967629' },
+    { name:'밀도 성수본점', note:'7번 · 식빵 (서울숲 포장전용)', lat:37.546239, lng:127.044879, url:'https://place.map.kakao.com/27300932' }
+  ],
+  popup: [
+    { name:'브레드이발소 팝업', note:'12/23~1/21 · 성수역 바로 앞', lat:37.544442, lng:127.055458, url:'https://place.map.kakao.com/676800116' },
+    { name:'올리브영 X 해리포터', note:'12/31 오픈 ~ 1/31', lat:37.544173, lng:127.054430, url:'https://place.map.kakao.com/1287282217' },
+    { name:'닌텐도 게임 캐릭터 팝업', note:'12/18~1/24 · 팝콘D스퀘어', lat:37.543666, lng:127.053739, url:'https://place.map.kakao.com/1736141028' },
+    { name:'짱구는 못말려 시공간 대모험', note:'~1/24 · 사전예약 권장', lat:37.544252, lng:127.052078, url:'https://place.map.kakao.com/895623033' },
+    { name:'디즈니 스타라이트 빌리지', note:'~1/31 · 에스팩토리 D동', lat:37.542408, lng:127.059104, url:'https://place.map.kakao.com/988039230' },
+    { name:'몬치치 해피 윈터', note:'~1/17 · 에스팩토리 D동 1층', lat:37.542150, lng:127.058820, url:'https://place.map.kakao.com/988039230' },
+    { name:'해리포터 호그와트 특별전', note:'~6/20 · 서울숲역 근처', lat:37.545585, lng:127.042991, url:'https://place.map.kakao.com/66485696' }
+  ]
+};
+
+const PARKING = [
+  { name:'성수2가3동 공영주차장', note:'192면 · 24시간 · 1시간 3,000원', lat:37.549092, lng:127.055168, url:'https://maps.google.com/?cid=314510764332117102' },
+  { name:'성수역 3번출구 노상공영', note:'66~67면 · 19시 이후 무료개방', lat:37.543968, lng:127.057002, url:'https://place.map.kakao.com/1869470080' },
+  { name:'현대테라스타워 (앱권)', note:'자주식 · 모두의주차장 당일권', lat:37.543964, lng:127.053808, url:'https://place.map.kakao.com/855080887' }
+];
+
+// Init Leaflet map
+const map = L.map('map', { zoomControl: false }).setView([37.5439, 127.0545], 15);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap'
+}).addTo(map);
+
+const pinLayer = L.layerGroup().addTo(map);
+const parkLayer = L.layerGroup().addTo(map);
+const routeLayer = L.layerGroup().addTo(map);
+const navLayer = L.layerGroup().addTo(map);
+
+let activeTab = 'food';
+let showParking = true;
+let selectedIdx = 0;
+let myPos = null;
+let myMarker = null;
+let gpsWatchId = null;
+let navTarget = null;
+let navSteps = [];
+let navFollow = true;
+
+function haversineM(aLat, aLng, bLat, bLng) {
+  const R = 6371000;
+  const dLat = (bLat - aLat) * Math.PI / 180;
+  const dLng = (bLng - aLng) * Math.PI / 180;
+  const s = Math.sin(dLat/2)**2 + Math.cos(aLat*Math.PI/180)*Math.cos(bLat*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1-s));
+}
+
+function kakaoWalkUrl(fromLat, fromLng, to) {
+  const dest = `${encodeURIComponent(to.name)},${to.lat},${to.lng}`;
+  if (fromLat != null && fromLng != null) {
+    return `https://map.kakao.com/link/by/walk/내위치,${fromLat.toFixed(6)},${fromLng.toFixed(6)}/${dest}`;
+  }
+  return `https://map.kakao.com/link/to/${dest}`;
+}
+
+function drawNeonPolyline(layerGroup, latlngs, neonColor, dashed=false) {
+  // Soft outer glow
+  L.polyline(latlngs, { color: neonColor, weight: 16, opacity: 0.32, lineCap:'round', lineJoin:'round' }).addTo(layerGroup);
+  // Dark casing
+  L.polyline(latlngs, { color: '#0F172A', weight: 9, opacity: 0.88, lineCap:'round', lineJoin:'round' }).addTo(layerGroup);
+  // Bright fluorescent core
+  L.polyline(latlngs, { color: neonColor, weight: 5, opacity: 1, dashArray: dashed ? '8,8' : null, lineCap:'round', lineJoin:'round' }).addTo(layerGroup);
+}
+
+async function fetchOsrmWalk(points) {
+  const coords = points.map(p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+  const url = `https://router.project-osrm.org/route/v1/foot/${coords}?overview=full&geometries=geojson&steps=true`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('OSRM failed');
+  const json = await res.json();
+  if (!json.routes || !json.routes.length) throw new Error('No route');
+  return json.routes[0];
+}
+
+function renderParking() {
+  parkLayer.clearLayers();
+  if (!showParking) return;
+  PARKING.forEach(pk => {
+    const icon = L.divIcon({ className:'', html:`<div class="park-pin">P</div>`, iconSize:[24,24], iconAnchor:[12,12] });
+    L.marker([pk.lat, pk.lng], { icon })
+      .bindPopup(`<b>${pk.name}</b><br><span style="font-size:12px;color:#475569">${pk.note}</span><br><a href="${pk.url}" target="_blank" style="display:inline-block;margin-top:6px;font-weight:700;color:#2563EB">지도 열기</a>`)
+      .addTo(parkLayer);
+  });
+}
+
+async function renderTab(fit=true) {
+  const meta = META[activeTab];
+  const spots = DATA[activeTab];
+  document.getElementById('sheetTitle').textContent = meta.title;
+  document.getElementById('showCourseBtn').style.background = meta.neon;
+
+  pinLayer.clearLayers();
+  routeLayer.clearLayers();
+
+  spots.forEach((s, i) => {
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="pin-dot" style="background:${meta.pin}">${i+1}</div>`,
+      iconSize: [28, 28], iconAnchor: [14, 14]
+    });
+    const m = L.marker([s.lat, s.lng], { icon })
+      .bindPopup(`<b>${i+1}. ${s.name}</b><br><span style="font-size:12px;color:#475569">${s.note}</span><br><button onclick="window._walkTo(${i})" style="margin-top:6px;border:0;border-radius:8px;padding:6px 10px;background:${meta.neon};color:#0F172A;font-weight:800;cursor:pointer">여기로 걷기 안내</button>`)
+      .addTo(pinLayer);
+    m.on('click', () => { selectedIdx = i; renderList(); });
+  });
+
+  if (fit) {
+    const bounds = L.latLngBounds(spots.map(s => [s.lat, s.lng]));
+    map.fitBounds(bounds.pad(0.18));
+  }
+
+  renderList();
+  document.getElementById('sheetMeta').textContent = '실제 보행 경로 계산 중…';
+  try {
+    const route = await fetchOsrmWalk(spots);
+    const latlngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+    drawNeonPolyline(routeLayer, latlngs, meta.neon, false);
+    const km = (route.distance / 1000).toFixed(1);
+    const min = Math.max(1, Math.round(route.duration / 60));
+    document.getElementById('sheetMeta').textContent = `보행 ${km}km · 약 ${min}분`;
+  } catch (e) {
+    const straight = spots.map(s => [s.lat, s.lng]);
+    drawNeonPolyline(routeLayer, straight, meta.neon, true);
+    let m = 0;
+    for (let i = 1; i < spots.length; i++) m += haversineM(spots[i-1].lat, spots[i-1].lng, spots[i].lat, spots[i].lng) * 1.25;
+    document.getElementById('sheetMeta').textContent = `추정 ${(m/1000).toFixed(1)}km · 약 ${Math.round(m/68)}분`;
+  }
+
+  document.getElementById('kakaoWalkAll').href = kakaoWalkUrl(myPos?.lat, myPos?.lng, spots[selectedIdx] || spots[0]);
+}
+
+function renderList() {
+  const meta = META[activeTab];
+  const spots = DATA[activeTab];
+  const el = document.getElementById('spotList');
+  el.innerHTML = spots.map((s, i) => `
+    <div class="spot ${i===selectedIdx?'sel':''}" data-i="${i}">
+      <span class="snum" style="background:${meta.pin}">${i+1}</span>
+      <div class="sbody">
+        <div class="sname">${s.name}</div>
+        <div class="sdesc">${s.note}</div>
+      </div>
+      <div class="sbtns">
+        <button class="mini-btn mini-go" data-go="${i}" type="button" style="background:${meta.neon}">걷기</button>
+        <a class="mini-btn mini-kakao" href="${kakaoWalkUrl(myPos?.lat, myPos?.lng, s)}" target="_blank" rel="noopener">카카오</a>
+      </div>
+    </div>
+  `).join('');
+
+  el.querySelectorAll('.spot').forEach(row => {
+    row.addEventListener('click', (e) => {
+      if (e.target.closest('button,a')) return;
+      const i = Number(row.dataset.i);
+      selectedIdx = i;
+      renderList();
+      map.flyTo([spots[i].lat, spots[i].lng], 17, { duration: 0.45 });
+    });
+  });
+  el.querySelectorAll('[data-go]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startWalkNav(spots[Number(btn.dataset.go)]);
+    });
+  });
+}
+
+window._walkTo = (i) => startWalkNav(DATA[activeTab][i]);
+
+function ensureGps(onReady) {
+  if (!navigator.geolocation) {
+    alert('이 기기에서는 GPS 위치 확인이 지원되지 않습니다.');
+    return;
+  }
+  if (myPos && onReady) onReady();
+  if (gpsWatchId != null) return;
+  document.getElementById('gpsBtn').classList.add('on');
+  gpsWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      const first = !myPos;
+      myPos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
+      if (!myMarker) {
+        const meIcon = L.divIcon({ className:'', html:'<div class="me-dot"></div>', iconSize:[18,18], iconAnchor:[9,9] });
+        myMarker = L.marker([myPos.lat, myPos.lng], { icon: meIcon, zIndexOffset: 1000 }).addTo(map);
+      } else {
+        myMarker.setLatLng([myPos.lat, myPos.lng]);
+      }
+      if (first && onReady) onReady();
+      if (navTarget) {
+        updateNavHud();
+        if (navFollow) map.panTo([myPos.lat, myPos.lng]);
+      }
+    },
+    (err) => {
+      document.getElementById('hudInst').textContent = '위치 권한을 허용해 주세요';
+      document.getElementById('hudStats').textContent = '카카오맵 버튼으로도 바로 길찾기할 수 있어요';
+      document.getElementById('gpsBtn').classList.remove('on');
+      gpsWatchId = null;
+    },
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+  );
+}
+
+async function startWalkNav(target) {
+  navTarget = target;
+  navFollow = true;
+  document.getElementById('navHud').classList.add('show');
+  document.getElementById('hudInst').textContent = `목적지: ${target.name}`;
+  document.getElementById('hudStats').textContent = '내 위치(GPS) 확인 중…';
+  document.getElementById('kakaoWalkAll').href = kakaoWalkUrl(myPos?.lat, myPos?.lng, target);
+
+  const calcRoute = async () => {
+    navLayer.clearLayers();
+    if (!myPos) return;
+    try {
+      const route = await fetchOsrmWalk([myPos, target]);
+      const latlngs = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+      drawNeonPolyline(navLayer, latlngs, '#A8FF00', false);
+      navSteps = (route.legs[0]?.steps || []).map(st => ({
+        name: st.name || '보행로',
+        type: st.maneuver?.type,
+        mod: st.maneuver?.modifier,
+        loc: st.maneuver?.location, // [lng, lat]
+        dist: st.distance
+      }));
+      map.fitBounds(L.latLngBounds(latlngs).pad(0.22));
+      navFollow = false;
+      updateNavHud(route.distance, route.duration);
+    } catch (e) {
+      drawNeonPolyline(navLayer, [[myPos.lat, myPos.lng], [target.lat, target.lng]], '#A8FF00', true);
+      const d = haversineM(myPos.lat, myPos.lng, target.lat, target.lng) * 1.25;
+      updateNavHud(d, d / 1.15);
+    }
+  };
+
+  if (myPos) calcRoute();
+  else ensureGps(calcRoute);
+}
+
+function turnKo(type, mod) {
+  if (type === 'arrive') return '목적지 도착';
+  if (type === 'depart') return '출발';
+  if (mod === 'left' || mod === 'sharp left') return '좌회전';
+  if (mod === 'slight left') return '왼쪽 방향';
+  if (mod === 'right' || mod === 'sharp right') return '우회전';
+  if (mod === 'slight right') return '오른쪽 방향';
+  return '직진';
+}
+
+function updateNavHud(overrideDist, overrideSec) {
+  if (!navTarget || !myPos) return;
+  const dist = overrideDist ?? (haversineM(myPos.lat, myPos.lng, navTarget.lat, navTarget.lng) * 1.2);
+  const sec = overrideSec ?? (dist / 1.15);
+  const min = Math.max(1, Math.round(sec / 60));
+  const eta = new Date(Date.now() + sec * 1000);
+  const etaStr = `${String(eta.getHours()).padStart(2,'0')}:${String(eta.getMinutes()).padStart(2,'0')}`;
+
+  if (dist < 25) {
+    document.getElementById('hudInst').textContent = `${navTarget.name} 도착!`;
+    document.getElementById('hudStats').innerHTML = `<strong>도보 안내 완료</strong>`;
+    return;
+  }
+
+  let nextMsg = `${navTarget.name} 방향으로 이동`;
+  if (navSteps.length > 0) {
+    let best = null, bestD = Infinity;
+    for (const st of navSteps) {
+      if (!st.loc) continue;
+      const d = haversineM(myPos.lat, myPos.lng, st.loc[1], st.loc[0]);
+      if (d > 15 && d < bestD && st.type !== 'depart') { best = st; bestD = d; }
+    }
+    if (best) {
+      nextMsg = `${Math.round(bestD)}m 앞 ${turnKo(best.type, best.mod)}${best.name ? ' ('+best.name+')' : ''}`;
+    }
+  }
+  document.getElementById('hudInst').textContent = nextMsg;
+  document.getElementById('hudStats').innerHTML = `남은 거리 <strong>${dist>=1000?(dist/1000).toFixed(2)+'km':Math.round(dist)+'m'}</strong> · 약 <strong>${min}분</strong> · 도착 예정 ${etaStr}`;
+}
+
+// Controls
+document.querySelectorAll('#tabs .tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activeTab = btn.dataset.tab;
+    selectedIdx = 0;
+    document.querySelectorAll('#tabs .tab').forEach(b => b.classList.toggle('active', b === btn));
+    renderTab(true);
+  });
+});
+document.getElementById('parkToggle').addEventListener('click', (e) => {
+  showParking = !showParking;
+  e.currentTarget.classList.toggle('on', showParking);
+  renderParking();
+});
+document.getElementById('gpsBtn').addEventListener('click', () => {
+  ensureGps(() => { if (myPos) map.flyTo([myPos.lat, myPos.lng], 17); });
+  if (myPos) map.flyTo([myPos.lat, myPos.lng], 17);
+});
+document.getElementById('fitBtn').addEventListener('click', () => {
+  const spots = DATA[activeTab];
+  map.fitBounds(L.latLngBounds(spots.map(s => [s.lat, s.lng])).pad(0.18));
+});
+document.getElementById('showCourseBtn').addEventListener('click', () => {
+  navTarget = null;
+  navLayer.clearLayers();
+  document.getElementById('navHud').classList.remove('show');
+  renderTab(true);
+});
+document.getElementById('stopNavBtn').addEventListener('click', () => {
+  navTarget = null;
+  navLayer.clearLayers();
+  document.getElementById('navHud').classList.remove('show');
+});
+
+renderParking();
+renderTab(true);
+</script>
+</body>
+</html>
